@@ -1,1 +1,5 @@
 .env
+node_modules/
+artifacts/test-evidence/runs/
+*.db-wal
+*.db-shm
