@@ -101,12 +101,12 @@ src/  tests/         код и тесты
 
 | Роль | Что может менять |
 |---|---|
-| orchestrator | `docs/tasks/**`, `STATE.md` |
-| tester | `tests/**`, `*.test.*`, фикстуры, заготовки с пометкой `CONTRACT-STUB` |
-| builder | код в `src/**`, кроме тестов |
-| только с одобрения человека | `docs/plan/`, `docs/product/`, `.agents/`, `scripts/` |
+| orchestrator | `docs/tasks/**`, `STATE.md`, заготовки с пометкой `CONTRACT-STUB` |
+| tester | `tests/**`, `*.test.*`, фикстуры |
+| builder | код в `src/**`, кроме тестов; файлы зависимостей — если ТЗ это разрешает |
+| только с одобрения человека | `docs/plan/`, `docs/product/`, `.agents/`, `scripts/`, `GEMINI.md`, `AGENTS.md` |
 
-Роль указывается строкой `Role:` в каждом коммите и проверяется скриптом.
+Роль указывается строкой `Role:` в каждом коммите и проверяется скриптом. Подробно — в [решении 0001](docs/decisions/0001-reglament.md).
 
 ## Как начать новый проект
 
