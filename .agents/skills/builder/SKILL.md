@@ -19,7 +19,7 @@ description: "Неизменяемый образец задания саб-сб
 5. Гейты — каждый отдельным прогоном через `node scripts/evidence.mjs`: проверка типов, сборка, полный набор тестов (команды — в `GEMINI.md`, раздел «Проект»). Все должны пройти.
 6. Коммит кода: `git add <пути кода>`, затем отдельной командой `git commit -m "feat: {{TASK}}" -m "Role: builder"`.
 7. Мутации на закоммиченном коде: на каждый изменённый файл с логикой — не меньше 4 разных, по одной команде: `node scripts/mutation_check.mjs --file <путь> --find "<было>" --replace "<стало>" --label "<что ломаем>" -- "<команда тестов>"`. Каждая должна быть `KILLED`. `SURVIVED` — не исправляй тесты, опиши в отчёте.
-8. `node scripts/evidence.mjs --label "{{TASK}} capture" -- "node scripts/capture_evidence.mjs"`.
+8. Захват свидетельств — напрямую, не через `evidence.mjs` (он сам пишет журнал): `node scripts/capture_evidence.mjs`. Нужны `[capture] … (exit 0, RUN-N)` по каждому набору и `COUNT OK`.
 9. Коммит свидетельств: `git add artifacts/test-evidence/RUN_LOG.md <файлы результатов>`, затем `git commit -m "docs: свидетельства {{TASK}}" -m "Role: builder"`.
 10. `node scripts/evidence.mjs --label "{{TASK}} verify" -- "node scripts/verify_task.mjs --base {{BASE}}"`. Нужен `TASK DONE`; иначе — строки `✘` в отчёт.
 

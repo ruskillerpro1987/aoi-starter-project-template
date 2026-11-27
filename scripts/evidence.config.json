@@ -1,0 +1,50 @@
+{
+  "watch_paths": ["src", "tests", "scripts"],
+  "timeout_sec": 900,
+  "suites": [
+    {
+      "id": "SCRIPTS",
+      "file": "SCRIPTS_RESULTS.md",
+      "command": "node --test scripts/tests/*.test.mjs",
+      "min_tests": 1,
+      "applies_to": ["scripts/**"]
+    }
+  ],
+  "verify": {
+    "min_killed_per_file": 4,
+    "non_code": [
+      "artifacts/**",
+      "docs/**",
+      "*.md",
+      ".agents/**",
+      ".gitignore",
+      ".gitattributes",
+      "scripts/*.json"
+    ],
+    "mutation_paths": ["src/**", "scripts/*.mjs"],
+    "mutation_exclude": ["*.test.*", "*.spec.*", "*.d.ts", "scripts/tests/**"],
+    "required_commands": []
+  },
+  "_examples": {
+    "typescript": {
+      "suite": { "id": "UNIT", "file": "UNIT_RESULTS.md", "command": "npm test", "min_tests": 1, "applies_to": ["src/**", "tests/**", "package.json", "package-lock.json", "tsconfig.json"] },
+      "required_commands": [
+        { "command": "npx tsc --noEmit", "applies_to": ["src/**", "tests/**", "tsconfig.json"] },
+        { "command": "npm run build", "applies_to": ["src/**", "package.json"] }
+      ]
+    },
+    "python": {
+      "suite": { "id": "PY", "file": "PY_RESULTS.md", "command": "python -m pytest", "min_tests": 1, "applies_to": ["src/**", "tests/**", "pyproject.toml", "requirements*.txt"] },
+      "required_commands": [
+        { "command": "python -m mypy src", "applies_to": ["src/**"] }
+      ]
+    },
+    "rust": {
+      "suite": { "id": "RUST", "file": "RUST_RESULTS.md", "command": "cargo test --no-fail-fast", "min_tests": 1, "applies_to": ["src/**", "tests/**", "Cargo.toml", "Cargo.lock"] },
+      "required_commands": [
+        { "command": "cargo fmt --check", "applies_to": ["src/**/*.rs", "tests/**/*.rs"] },
+        { "command": "cargo clippy --all-targets -- -D warnings", "applies_to": ["src/**/*.rs", "tests/**/*.rs"] }
+      ]
+    }
+  }
+}

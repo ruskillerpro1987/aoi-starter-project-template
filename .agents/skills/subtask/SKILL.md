@@ -44,8 +44,8 @@ description: "Оркестратор подзадачи: «Задача N.M» �
 
 ## Шаг 6. Итог
 1. `check_all_subagents` с id своей сессии.
-2. Обновить `STATE.md` (текущая подзадача, последний итог, строка в «Сделано»). Коммит: `git add STATE.md`, затем `git commit -m "docs: состояние после N.M" -m "Role: orchestrator"`.
-3. Финальная приёмка — самому, не по словам сборщика: `node scripts/evidence.mjs --label "N.M verify" -- "node scripts/verify_task.mjs --base <BASE>"`. Нужен `TASK DONE`. `TASK NOT DONE` — строки `✘` в отчёт, остановиться и спросить.
+2. Финальная приёмка — самому, не по словам сборщика: `node scripts/evidence.mjs --label "N.M verify" -- "node scripts/verify_task.mjs --base <BASE>"`. Нужен `TASK DONE`. `TASK NOT DONE` — строки `✘` в отчёт, остановиться и спросить.
+3. Обновить `STATE.md` (текущая подзадача, последний итог с `RUN-N` verify, строка в «Сделано»). Коммит вместе с журналом, в который verify дописал свой прогон: `git add STATE.md artifacts/test-evidence/RUN_LOG.md`, затем `git commit -m "docs: состояние после N.M" -m "Role: orchestrator"`. Рабочее дерево после этого чистое — иначе следующая подзадача не пройдёт шаг 0.
 4. Отчёт человеку: разделы «Сабы», «Расхождения с AOI», «Не проверялось», «Вне репозитория» (правило aoi-contract, п. 5); BASE, коммиты, `RUN-N` шага 0 и verify.
 5. Последняя строка отчёта — вопрос: «Пушить?». Пуш (`git push`, без `--force`) — только после «да».
 

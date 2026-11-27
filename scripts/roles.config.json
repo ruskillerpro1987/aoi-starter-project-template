@@ -1,0 +1,60 @@
+{
+  "trailer": "Role",
+  "stub_marker": "CONTRACT-STUB",
+  "always_allow": ["artifacts/test-evidence/**"],
+  "roles": {
+    "orchestrator": {
+      "allow": ["docs/tasks/**", "STATE.md", "src/**"],
+      "deny": ["tests/**", "**/*.test.*", "**/*.spec.*", "**/conftest.py"],
+      "require_marker_in": ["src/**"]
+    },
+    "tester": {
+      "allow": [
+        "tests/**",
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/conftest.py",
+        "pytest.ini",
+        "vitest.config.*",
+        "jest.config.*",
+        "package.json",
+        "package-lock.json"
+      ],
+      "deny": ["docs/tasks/**", "docs/plan/**", "docs/product/**"]
+    },
+    "builder": {
+      "allow": [
+        "src/**",
+        "scripts/*.mjs",
+        "package.json",
+        "package-lock.json",
+        "pnpm-lock.yaml",
+        "yarn.lock",
+        "requirements*.txt",
+        "pyproject.toml",
+        "Cargo.toml",
+        "Cargo.lock",
+        "go.mod",
+        "go.sum"
+      ],
+      "deny": [
+        "tests/**",
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/conftest.py",
+        "pytest.ini",
+        "vitest.config.*",
+        "jest.config.*",
+        "docs/tasks/**",
+        "docs/plan/**",
+        "docs/product/**"
+      ]
+    }
+  },
+  "protected_json_keys": {
+    "package.json": {
+      "keys": ["scripts.test", "scripts.typecheck", "jest", "vitest"],
+      "owners": ["tester", "orchestrator"]
+    }
+  }
+}
