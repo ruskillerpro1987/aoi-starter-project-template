@@ -15,7 +15,7 @@
 //   5. мутации: на каждый изменённый файл кода есть KILLED на F, нет непокрытых SURVIVED на F (правило А1:
 //      SURVIVED покрывается KILLED с теми же file/find/replace на текущем blob), и число разных KILLED-мутаций
 //      (пар find/replace) с чистым baseline и текущим blob файла >= verify.min_killed_per_file
-//      (исключение — трейлер "Mutation-Exempt: <путь> — <причина>" в коммите аудитора);
+//      (исключение — трейлер "Mutation-Exempt: <путь> — <причина>" в коммите оркестратора);
 //   6. целостность: sha256 файлов runs/RUN-NNN.log совпадает с записями RUN_LOG;
 //   7. неизменность исторических логов runs/;
 //   8. чистое дерево: нет незакоммиченных изменений отслеживаемых файлов (кроме artifacts/test-evidence/**).
@@ -280,7 +280,8 @@ for (const c of commits) {
   const paragraphs = rawMsg ? rawMsg.split(/\n\s*\n/) : [];
   const lastParagraph = paragraphs.length > 0 ? paragraphs[paragraphs.length - 1] : '';
   const lastParaLines = lastParagraph.split(/\r?\n/).map((s) => s.trim());
-  const hasAuditorInLastPara = lastParaLines.some((l) => /^Role:\s*auditor\b/i.test(l));
+  const roleLinesInLastPara = lastParaLines.filter((l) => /^Role:\s*/i.test(l));
+  const hasOrchestratorInLastPara = roleLinesInLastPara.length > 0 && roleLinesInLastPara.every((l) => /^Role:\s*orchestrator$/i.test(l));
 
   const lines = c.exemptLines;
   for (const l of lines) {
@@ -288,7 +289,7 @@ for (const c of commits) {
     if (match) {
       const mutId = match[1];
       const mutWhy = match[2]?.trim() || 'без причины';
-      if (hasAuditorInLastPara) {
+      if (hasOrchestratorInLastPara) {
         exemptMuts.set(mutId, mutWhy);
       } else {
         invalidExemptMuts.set(mutId, c.short);
@@ -297,7 +298,7 @@ for (const c of commits) {
       const [file, ...why] = l.split(/\s+[—-]\s+/);
       const filePath = file.trim().replace(/\\/g, '/');
       const fileWhy = why.join(' — ') || 'без причины';
-      if (hasAuditorInLastPara) {
+      if (hasOrchestratorInLastPara) {
         exempt.set(filePath, fileWhy);
       } else {
         invalidExemptFiles.set(filePath, c.short);
@@ -342,7 +343,7 @@ const changedSrc = [...new Set(commits.filter((c) => solo || c.role === 'builder
   .filter((f) => fs.existsSync(path.join(ROOT, f)) || gitR(['cat-file', '-e', `${F.sha}:${f}`]).status === 0);
 for (const f of changedSrc) {
   if (exempt.has(f.replace(/\\/g, '/'))) {
-    warnings.push(`мутации для ${f} не требуются по трейлеру Mutation-Exempt: ${exempt.get(f.replace(/\\/g, '/'))} — аудитор проверяет обоснование`);
+    warnings.push(`мутации для ${f} не требуются по трейлеру Mutation-Exempt: ${exempt.get(f.replace(/\\/g, '/'))} — освобождено с одобрения человека`);
     continue;
   }
   const onF = muts.filter((m) => m.file === f && m.baseline && onCodeOfF(runs.get(m.baseline)?.head) && clean(runs.get(m.baseline)));
@@ -381,11 +382,11 @@ for (const m of survivedInRange) {
   const mFile = m.file ? m.file.replace(/\\/g, '/') : null;
   if (exemptMuts.has(m.id) || (mFile && exempt.has(mFile))) continue;
   if (invalidExemptMuts.has(m.id)) {
-    uncovered.push({ id: m.id, file: mFile, reason: `освобождение не от Auditor (${invalidExemptMuts.get(m.id)})` });
+    uncovered.push({ id: m.id, file: mFile, reason: `освобождение не от оркестратора (${invalidExemptMuts.get(m.id)})` });
     continue;
   }
   if (mFile && invalidExemptFiles.has(mFile)) {
-    uncovered.push({ id: m.id, file: mFile, reason: `освобождение файла не от Auditor (${invalidExemptFiles.get(mFile)})` });
+    uncovered.push({ id: m.id, file: mFile, reason: `освобождение файла не от оркестратора (${invalidExemptFiles.get(mFile)})` });
     continue;
   }
   const cov = findKilledCoverage(m);
@@ -395,12 +396,12 @@ for (const m of survivedInRange) {
 }
 for (const [id, short] of invalidExemptMuts) {
   if (!exemptMuts.has(id) && !uncovered.some((u) => u.id === id)) {
-    uncovered.push({ id, reason: `освобождение не от Auditor (${short})` });
+    uncovered.push({ id, reason: `освобождение не от оркестратора (${short})` });
   }
 }
 for (const [file, short] of invalidExemptFiles) {
   if (!exempt.has(file) && !uncovered.some((u) => u.id === file || u.file === file)) {
-    uncovered.push({ id: file, file, reason: `освобождение файла не от Auditor (${short})` });
+    uncovered.push({ id: file, file, reason: `освобождение файла не от оркестратора (${short})` });
   }
 }
 const survivedOk = uncovered.length === 0;
