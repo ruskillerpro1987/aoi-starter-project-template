@@ -19,6 +19,7 @@ function cleanEnv() {
   delete env.GIT_DIR;
   delete env.GIT_WORK_TREE;
   delete env.GIT_INDEX_FILE;
+  delete env.NODE_TEST_CONTEXT;
   return env;
 }
 
