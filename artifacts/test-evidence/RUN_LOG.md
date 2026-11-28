@@ -783,3 +783,45 @@ test at scripts\tests\verify_task.test.mjs:504:1
 ℹ duration_ms 52870.9672
 ```
 
+### RUN-020 — 0.1 verify
+- Время: 2026-11-28T05:35:25.205Z · длительность 0.3s
+- HEAD: `07949c1` · изменённых отслеживаемых файлов: 0 · неотслеживаемых в watch_paths: 0
+- Команда: `node scripts/verify_task.mjs --base 29cdead41bea7d727c61103dc782ae16cd35b7c7`
+- Код выхода: **0**
+- Полный вывод: `artifacts/test-evidence/runs/RUN-020.log` (sha256 6acb1fd1dd0bd0ac)
+
+```text
+Задача 29cdead..07949c1 · последний коммит с кодом 7b90318
+✔ Роли (check_roles): ROLES OK, 6 коммитов
+✔ Красный гейт [SCRIPTS]: RUN-003 на 9165a10: exit 1, 11 passed, 6 failed
+✔ Зелёный гейт [SCRIPTS]: RUN-006 на 7b90318: 17 passed, 0 failed
+✔ Capture [SCRIPTS_RESULTS.md]: RUN-019 на 7b90318: 17 passed, 0 failed
+✔ Мутации [scripts/verify_task.mjs]: MUT-001, MUT-002, MUT-003, MUT-004 (4/4 разных KILLED на текущей версии, на 7b90318: MUT-001, MUT-002, MUT-003, MUT-004)
+✔ Покрытие выживших мутаций: нет SURVIVED мутаций в диапазоне
+✔ Целостность runs/*.log: проверено записей: 19
+✔ Неизменность исторических логов: исторические логи в runs/ не изменялись
+✔ Чистое дерево: нет незакоммиченных изменений отслеживаемых файлов
+TASK DONE
+```
+
+### RUN-021 — 0.1 verify
+- Время: 2026-11-28T05:37:30.030Z · длительность 0.3s
+- HEAD: `07949c1` · изменённых отслеживаемых файлов: 0 · неотслеживаемых в watch_paths: 0
+- Команда: `node scripts/verify_task.mjs --base 29cdead41bea7d727c61103dc782ae16cd35b7c7`
+- Код выхода: **0**
+- Полный вывод: `artifacts/test-evidence/runs/RUN-021.log` (sha256 59b67e66f74e2d42)
+
+```text
+Задача 29cdead..07949c1 · последний коммит с кодом 7b90318
+✔ Роли (check_roles): ROLES OK, 6 коммитов
+✔ Красный гейт [SCRIPTS]: RUN-003 на 9165a10: exit 1, 11 passed, 6 failed
+✔ Зелёный гейт [SCRIPTS]: RUN-006 на 7b90318: 17 passed, 0 failed
+✔ Capture [SCRIPTS_RESULTS.md]: RUN-019 на 7b90318: 17 passed, 0 failed
+✔ Мутации [scripts/verify_task.mjs]: MUT-001, MUT-002, MUT-003, MUT-004 (4/4 разных KILLED на текущей версии, на 7b90318: MUT-001, MUT-002, MUT-003, MUT-004)
+✔ Покрытие выживших мутаций: нет SURVIVED мутаций в диапазоне
+✔ Целостность runs/*.log: проверено записей: 20
+✔ Неизменность исторических логов: исторические логи в runs/ не изменялись
+✔ Чистое дерево: нет незакоммиченных изменений отслеживаемых файлов
+TASK DONE
+```
+
