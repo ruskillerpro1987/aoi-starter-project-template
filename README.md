@@ -9,7 +9,6 @@
 
 ![status](https://img.shields.io/badge/%D1%81%D1%82%D0%B0%D1%82%D1%83%D1%81-%D0%B2_%D1%80%D0%B0%D0%B7%D1%80%D0%B0%D0%B1%D0%BE%D1%82%D0%BA%D0%B5-orange)
 ![Antigravity](https://img.shields.io/badge/Google_Antigravity-Orchestrator-4285F4?logo=google&logoColor=white)
-![Gemini](https://img.shields.io/badge/Gemini_4-Neon_%2B_Hydrogen-8E75B2?logo=googlegemini&logoColor=white)
 ![AOI](https://img.shields.io/badge/%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-AOI_%C2%B7_MCP-2EA44F)<br>
 ![Node.js](https://img.shields.io/badge/%D1%81%D0%BA%D1%80%D0%B8%D0%BF%D1%82%D1%8B-Node.js-339933?logo=nodedotjs&logoColor=white)
 ![stack](https://img.shields.io/badge/%D1%81%D1%82%D0%B5%D0%BA-TypeScript_%C2%B7_Python_%C2%B7_Rust-555)
@@ -36,9 +35,9 @@ flowchart LR
     B -->|человек одобряет| C["Подзадача N.M<br/>новая сессия"]
     subgraph C1 ["Сессия подзадачи · Orchestrator"]
         direction LR
-        T["ТЗ<br/>оркестратор Neon"] --> U["Тестер<br/>саб Hydrogen"]
+        T["ТЗ<br/>оркестратор"] --> U["Тестер<br/>саб-исполнитель"]
         U --> V{"AOI"}
-        V -->|принят| W["Сборщик<br/>саб Hydrogen"]
+        V -->|принят| W["Сборщик<br/>саб-исполнитель"]
         W --> X{"AOI"}
         X -->|принят| Y["Отчёт + STATE.md"]
     end
