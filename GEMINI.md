@@ -21,3 +21,4 @@
 - По типу сессии — навыки `.agents/skills/`: [subtask](.agents/skills/subtask/SKILL.md) (оркестратор подзадачи), [tester](.agents/skills/tester/SKILL.md) и [builder](.agents/skills/builder/SKILL.md) (образцы заданий сабам).
 - Где мы сейчас — [STATE.md](STATE.md). Что делаем — [docs/product/SPEC.md](docs/product/SPEC.md) и [docs/plan/PLAN.md](docs/plan/PLAN.md).
 - При расхождении с глобальными правилами и навыками (`~/.gemini`) побеждают правила этого проекта.
+- Глобальная «Карта задач» (`~/.gemini/GEMINI.md`) в этом проекте не применяется: навыки из `~/.gemini/config/skills/` сам не открывай — порядок работы, тесты и приёмку задают навыки и правила этого проекта. Исключение — навык, который человек вызвал командой (например, `/grill-me`). В частности: красный прогон тестера обязателен, задания сабам — образцы из навыков `tester` и `builder` без добавлений.
