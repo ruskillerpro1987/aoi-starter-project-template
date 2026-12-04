@@ -90,6 +90,7 @@ STATE.md             где мы сейчас: подзадача, коммит�
 docs/product/        замысел (SPEC.md)
 docs/plan/           план с условиями приёмки (PLAN.md, защищён)
 docs/tasks/          ТЗ подзадач
+docs/guide/          документация проекта: руководство, как устроено, что делать при сбое
 docs/decisions/      принятые решения и причины
 scripts/             журнал прогонов, приёмка, мутации, проверка ролей
 artifacts/test-evidence/  журнал прогонов (логи в git не попадают)
@@ -100,7 +101,7 @@ src/  tests/         код и тесты
 
 | Роль | Что может менять |
 |---|---|
-| orchestrator | `docs/tasks/**`, `STATE.md`, заготовки с пометкой `CONTRACT-STUB` |
+| orchestrator | `docs/tasks/**`, `STATE.md`, `README.md`, `docs/guide/**`, заготовки с пометкой `CONTRACT-STUB` |
 | tester | `tests/**`, `*.test.*`, фикстуры |
 | builder | код в `src/**`, кроме тестов; файлы зависимостей — если ТЗ это разрешает |
 | только с одобрения человека | `docs/plan/`, `docs/product/`, `.agents/`, `scripts/`, `GEMINI.md`, `AGENTS.md` |

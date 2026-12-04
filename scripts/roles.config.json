@@ -4,7 +4,7 @@
   "always_allow": ["artifacts/test-evidence/**"],
   "roles": {
     "orchestrator": {
-      "allow": ["docs/tasks/**", "STATE.md", "src/**"],
+      "allow": ["docs/tasks/**", "STATE.md", "README.md", "docs/guide/**", "src/**"],
       "deny": ["tests/**", "**/*.test.*", "**/*.spec.*", "**/conftest.py"],
       "require_marker_in": ["src/**"]
     },
