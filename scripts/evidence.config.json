@@ -45,6 +45,15 @@
         { "command": "cargo fmt --check", "applies_to": ["src/**/*.rs", "tests/**/*.rs"] },
         { "command": "cargo clippy --all-targets -- -D warnings", "applies_to": ["src/**/*.rs", "tests/**/*.rs"] }
       ]
+    },
+    "android_gradle": {
+      "_note": "Модули :core и :app — замените своими. --continue обязателен: без него при падении одного модуля тесты следующего не запускаются, и красный прогон и мутации считают не все тесты. Gradle сам не печатает общий итог: тестер добавляет в android/build.gradle.kts хук (tasks.withType<Test> → afterSuite корневого набора), который печатает нарастающий итог «GRADLE_TESTS: <N> passed, <M> failed» по всем модулям; засчитывается последняя такая строка. Строки .gitignore: android/.gradle/, android/**/build/, android/local.properties, android/.idea/.",
+      "suite": { "id": "ANDROID", "file": "ANDROID_RESULTS.md", "command": "android\\gradlew.bat -p android :core:test :app:testDebugUnitTest --continue", "pass_pattern": "GRADLE_TESTS:\\s*(\\d+)\\s+passed", "fail_pattern": "GRADLE_TESTS:\\s*\\d+\\s+passed,\\s*(\\d+)\\s+failed", "min_tests": 1, "applies_to": ["android/**"] },
+      "required_commands": [
+        { "command": "android\\gradlew.bat -p android :app:assembleDebug", "applies_to": ["android/**"] }
+      ],
+      "mutation_paths": ["android/core/src/main/**", "android/app/src/main/**"],
+      "mutation_exclude": ["*.xml", "*.json", "*.properties", "*.pro", "*.png", "*.webp", "*.svg"]
     }
   }
 }

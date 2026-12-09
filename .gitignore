@@ -8,5 +8,6 @@ artifacts/test-evidence/runs/
 artifacts/test-evidence/.mutation/
 artifacts/test-evidence/.log.lock
 artifacts/test-evidence/RUN_LOG.*.md
+artifacts/live/
 *.db-wal
 *.db-shm
