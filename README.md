@@ -1,6 +1,8 @@
 <div align="center">
 
 <img src="docs/assets/logo.svg" width="120" alt="aoi-starter">
+&nbsp;&nbsp;&nbsp;
+<a href="https://github.com/ruskillerpro1987/Agent-Observability-Inspector" title="AOI — инспектор сессий: открыть репозиторий"><img src="docs/assets/aoi-logo.svg" width="120" alt="AOI"></a>
 
 # aoi-starter-project-template
 
@@ -9,10 +11,12 @@
 
 ![status](https://img.shields.io/badge/%D1%81%D1%82%D0%B0%D1%82%D1%83%D1%81-%D0%B2_%D1%80%D0%B0%D0%B7%D1%80%D0%B0%D0%B1%D0%BE%D1%82%D0%BA%D0%B5-orange)
 ![Antigravity](https://img.shields.io/badge/Google_Antigravity-Orchestrator-4285F4?logo=google&logoColor=white)
-![AOI](https://img.shields.io/badge/%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-AOI_%C2%B7_MCP-2EA44F)<br>
+[![AOI](https://img.shields.io/badge/%D0%BF%D1%80%D0%BE%D0%B2%D0%B5%D1%80%D0%BA%D0%B0-AOI_%C2%B7_MCP-2EA44F)](https://github.com/ruskillerpro1987/Agent-Observability-Inspector)<br>
 ![Node.js](https://img.shields.io/badge/%D1%81%D0%BA%D1%80%D0%B8%D0%BF%D1%82%D1%8B-Node.js-339933?logo=nodedotjs&logoColor=white)
 ![stack](https://img.shields.io/badge/%D1%81%D1%82%D0%B5%D0%BA-TypeScript_%C2%B7_Python_%C2%B7_Rust-555)
 ![license](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-MIT-blue)
+
+[![AOI — открыть репозиторий](https://img.shields.io/badge/AOI_%E2%80%94_%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C_%D1%80%D0%B5%D0%BF%D0%BE%D0%B7%D0%B8%D1%82%D0%BE%D1%80%D0%B8%D0%B9-0F172A?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ruskillerpro1987/Agent-Observability-Inspector)
 
 </div>
 
