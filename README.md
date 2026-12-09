@@ -123,29 +123,10 @@ src/  tests/         код и тесты
 
 AOI — отдельная программа, а не часть шаблона. Подключается один раз на компьютер и дальше работает во всех проектах.
 
-**Нужно:** [Node.js](https://nodejs.org), [Rust](https://rustup.rs) (`cargo`), Google Antigravity.
+Как установить и подключить AOI — в его руководствах (одна инструкция, здесь не дублируется):
 
-1. Скачать AOI и установить зависимости:
-   ```powershell
-   git clone https://github.com/ruskillerpro1987/Agent-Observability-Inspector.git
-   cd Agent-Observability-Inspector
-   npm ci
-   ```
-2. Собрать `aoi_dump` — утилиту, которая читает базы сессий Antigravity:
-   ```powershell
-   cargo build --release --bin aoi_dump --manifest-path src-tauri/Cargo.toml
-   ```
-3. Добавить сервер `aoi` в `~/.gemini/config/mcp_config.json` (в раздел `mcpServers`), указав свои пути:
-   ```json
-   "aoi": {
-     "type": "stdio",
-     "command": "C:\\Program Files\\nodejs\\node.exe",
-     "args": ["C:\\path\\to\\Agent-Observability-Inspector\\scripts\\aoi_mcp.mjs"]
-   }
-   ```
-   Собранную `aoi_dump` сервер найдёт сам в `src-tauri/target/release/`. Если она лежит в другом месте — укажите путь в `"env": { "AOI_DUMP_BIN": "…" }`.
-4. **Полностью перезапустить Antigravity** — новый MCP-сервер подхватывается только при запуске.
-5. Проверить: в новой сессии попросить агента перечислить инструменты сервера `aoi`. Их шесть: `audit_session`, `list_sessions`, `list_subagents`, `check_subagent`, `check_all_subagents`, `get_steps`.
+- [Установка для человека](https://github.com/ruskillerpro1987/Agent-Observability-Inspector/blob/main/docs/guide/install.md) — по шагам, с проверкой после каждого.
+- [Установка силами ИИ-агента](https://github.com/ruskillerpro1987/Agent-Observability-Inspector/blob/main/docs/guide/install_agent.md) — дайте эту ссылку агенту в Antigravity, он поставит AOI сам.
 
 > [!WARNING]
 > Если инструментов `aoi` нет, правила шаблона запрещают оркестратору принимать работу сабов: он останавливается и сообщает об этом человеку, а не пропускает проверку молча.
