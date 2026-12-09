@@ -118,10 +118,7 @@ src/  tests/         код и тесты
 
 ## Подключение AOI
 
-> [!IMPORTANT]
-> AOI пока в закрытой разработке: репозиторий [Agent-Observability-Inspector](https://github.com/ruskillerpro1987/Agent-Observability-Inspector) откроется вместе с этим шаблоном.
-
-AOI — отдельная программа, а не часть шаблона. Подключается один раз на компьютер и дальше работает во всех проектах.
+AOI ([Agent-Observability-Inspector](https://github.com/ruskillerpro1987/Agent-Observability-Inspector)) — отдельная программа, а не часть шаблона. Подключается один раз на компьютер и дальше работает во всех проектах.
 
 Как установить и подключить AOI — в его руководствах (одна инструкция, здесь не дублируется):
 
