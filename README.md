@@ -1,8 +1,6 @@
 <div align="center">
 
 <img src="docs/assets/logo.svg" width="120" alt="aoi-starter">
-&nbsp;&nbsp;&nbsp;
-<a href="https://github.com/ruskillerpro1987/Agent-Observability-Inspector" title="AOI — инспектор сессий: открыть репозиторий"><img src="docs/assets/aoi-logo.svg" width="120" alt="AOI"></a>
 
 # aoi-starter-project-template
 
@@ -15,6 +13,13 @@
 ![Node.js](https://img.shields.io/badge/%D1%81%D0%BA%D1%80%D0%B8%D0%BF%D1%82%D1%8B-Node.js-339933?logo=nodedotjs&logoColor=white)
 ![stack](https://img.shields.io/badge/%D1%81%D1%82%D0%B5%D0%BA-TypeScript_%C2%B7_Python_%C2%B7_Rust-555)
 ![license](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-MIT-blue)
+
+<table>
+<tr>
+<td><a href="https://github.com/ruskillerpro1987/Agent-Observability-Inspector"><img src="docs/assets/aoi-logo.svg" width="56" alt="AOI"></a></td>
+<td align="left"><sub>🔗 СВЯЗАННЫЙ ПРОЕКТ</sub><br><a href="https://github.com/ruskillerpro1987/Agent-Observability-Inspector"><b>Agent Observability Inspector (AOI)</b></a><br>Инспектор сессий: сверяет отчёт агента с тем, что он делал на самом деле. Шаблон принимает работу сабов через него.</td>
+</tr>
+</table>
 
 [![AOI — открыть репозиторий](https://img.shields.io/badge/AOI_%E2%80%94_%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C_%D1%80%D0%B5%D0%BF%D0%BE%D0%B7%D0%B8%D1%82%D0%BE%D1%80%D0%B8%D0%B9-1F6FEB?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ruskillerpro1987/Agent-Observability-Inspector)
 
