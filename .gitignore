@@ -11,3 +11,4 @@ artifacts/test-evidence/RUN_LOG.*.md
 artifacts/live/
 *.db-wal
 *.db-shm
+aoi-feedback/
