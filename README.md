@@ -2,7 +2,7 @@
 
 <img src="docs/assets/logo.svg" width="120" alt="aoi-starter">
 
-# aoi-starter-project-template
+# AOI Project Template
 
 **Шаблон проекта, в котором ИИ-агенты работают по регламенту, а каждое их заявление проверяется.**<br>
 Оркестратор раздаёт подзадачи тестеру и сборщику и принимает их работу только после проверки AOI.
