@@ -16,7 +16,7 @@
 ![stack](https://img.shields.io/badge/%D1%81%D1%82%D0%B5%D0%BA-TypeScript_%C2%B7_Python_%C2%B7_Rust-555)
 ![license](https://img.shields.io/badge/%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-MIT-blue)
 
-[![AOI — открыть репозиторий](https://img.shields.io/badge/AOI_%E2%80%94_%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C_%D1%80%D0%B5%D0%BF%D0%BE%D0%B7%D0%B8%D1%82%D0%BE%D1%80%D0%B8%D0%B9-0F172A?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ruskillerpro1987/Agent-Observability-Inspector)
+[![AOI — открыть репозиторий](https://img.shields.io/badge/AOI_%E2%80%94_%D0%BE%D1%82%D0%BA%D1%80%D1%8B%D1%82%D1%8C_%D1%80%D0%B5%D0%BF%D0%BE%D0%B7%D0%B8%D1%82%D0%BE%D1%80%D0%B8%D0%B9-1F6FEB?style=for-the-badge&logo=github&logoColor=white)](https://github.com/ruskillerpro1987/Agent-Observability-Inspector)
 
 </div>
 
