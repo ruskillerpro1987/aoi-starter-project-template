@@ -147,7 +147,7 @@ const MUTATIONS_KILLED = [
 
 const MUTATION_SURVIVED = { find: 'x < min', replace: 'x <= min', label: 'clamp boundary' };
 
-function runMutation(repoDir, { find, replace, label }) {
+function runMutation(repoDir, { find, replace, label }, { exitCodeOnly = false } = {}) {
   return runCmd(
     process.execPath,
     [
@@ -156,6 +156,7 @@ function runMutation(repoDir, { find, replace, label }) {
       '--find', find,
       '--replace', replace,
       '--label', label,
+      ...(exitCodeOnly ? ['--exit-code-only'] : []),
       '--',
       'node --test scripts/tests/*.test.mjs',
     ],
@@ -171,7 +172,16 @@ function runVerifyViaEvidence(repoDir, baseSha, label = 'verify') {
   );
 }
 
-function setupCycle(repoDir, { killedCount = 4, includeSurvived = false } = {}) {
+function runBatch(repoDir, mutations) {
+  writeRepoFile(repoDir, 'artifacts/test-evidence/.mutation/1.1.json', JSON.stringify(mutations.map((m) => ({ file: 'src/calc.mjs', ...m }))));
+  return runCmd(
+    process.execPath,
+    ['scripts/mutation_check.mjs', '--batch', 'artifacts/test-evidence/.mutation/1.1.json', '--', 'node --test scripts/tests/*.test.mjs'],
+    repoDir,
+  );
+}
+
+function setupCycle(repoDir, { killedCount = 4, includeSurvived = false, exitCodeOnly = false, asBatch = false } = {}) {
   // 1. Orchestrator: ТЗ и заготовка CONTRACT-STUB
   writeRepoFile(repoDir, 'docs/tasks/1.1.md', '# Задача 1.1\n');
   writeRepoFile(repoDir, 'src/calc.mjs', STUB_CALC);
@@ -199,8 +209,12 @@ function setupCycle(repoDir, { killedCount = 4, includeSurvived = false } = {}) 
   );
   assert.equal(green.status, 0, `ожидался зелёный прогон (exit 0), получено ${green.status}:\n${green.stdout}`);
 
-  for (let i = 0; i < killedCount; i++) {
-    const mRes = runMutation(repoDir, MUTATIONS_KILLED[i]);
+  if (asBatch) {
+    const bRes = runBatch(repoDir, MUTATIONS_KILLED.slice(0, killedCount));
+    assert.equal(bRes.status, 0, `пакет должен быть KILLED целиком (exit 0), получено ${bRes.status}:\n${bRes.stdout}\n${bRes.stderr}`);
+  }
+  for (let i = 0; i < killedCount && !asBatch; i++) {
+    const mRes = runMutation(repoDir, MUTATIONS_KILLED[i], { exitCodeOnly });
     assert.equal(mRes.status, 0, `мутация #${i + 1} должна быть KILLED (exit 0), получено ${mRes.status}:\n${mRes.stdout}\n${mRes.stderr}`);
     assert.match(mRes.stdout, /KILLED/);
   }
@@ -540,4 +554,48 @@ test('П6: тест изолирован (копирует скрипты про
     })
     : [];
   assert.deepEqual(snapshotAfter, snapshotBefore, 'artifacts/test-evidence/ проекта не должен изменяться тестами');
+});
+
+// --- П7: пакет мутаций и мутации «по коду выхода» ---
+test('П7а: 4 мутации одним пакетом засчитываются как 4 одиночные — TASK DONE', () => {
+  const { tmpDir, baseSha } = createTempRepo();
+  try {
+    setupCycle(tmpDir, { killedCount: 4, asBatch: true });
+    const res = runVerifyViaEvidence(tmpDir, baseSha);
+    assert.equal(res.status, 0, `ожидался exit 0, получено ${res.status}:\n${res.stdout}\n${res.stderr}`);
+    assert.match(res.stdout, /✔ Мутации \[src\/calc\.mjs\]: MUT-001, MUT-002, MUT-003, MUT-004 \(4\/4/);
+    assert.ok(res.stdout.includes('TASK DONE'), res.stdout);
+  } finally {
+    removeTempRepo(tmpDir);
+  }
+});
+
+test('П7б: KILLED только по коду выхода не засчитывается — TASK NOT DONE, мутации названы', () => {
+  const { tmpDir, baseSha } = createTempRepo();
+  try {
+    setupCycle(tmpDir, { killedCount: 4, exitCodeOnly: true });
+    const res = runVerifyViaEvidence(tmpDir, baseSha);
+    assert.equal(res.status, 1, `ожидался exit 1, получено ${res.status}:\n${res.stdout}`);
+    assert.match(res.stdout, /✘ Мутации \[src\/calc\.mjs\]: .*не засчитаны \(только код выхода.*MUT-001, MUT-002, MUT-003, MUT-004/);
+    assert.ok(res.stdout.includes('TASK NOT DONE'), res.stdout);
+  } finally {
+    removeTempRepo(tmpDir);
+  }
+});
+
+test('П7в: verify.allow_exit_code_only = true разрешает засчитывать по коду выхода, с предупреждением', () => {
+  const { tmpDir } = createTempRepo();
+  try {
+    const cfgPath = path.join(tmpDir, 'scripts/evidence.config.json');
+    const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+    cfg.verify.allow_exit_code_only = true;
+    fs.writeFileSync(cfgPath, JSON.stringify(cfg, null, 2), 'utf8');
+    const { sha } = commitWithMessage(tmpDir, ['scripts/evidence.config.json'], 'chore: allow exit code\n\nRole: human-approved\n');
+    setupCycle(tmpDir, { killedCount: 4, exitCodeOnly: true });
+    const res = runVerifyViaEvidence(tmpDir, sha);
+    assert.equal(res.status, 0, `ожидался exit 0, получено ${res.status}:\n${res.stdout}`);
+    assert.match(res.stdout, /~ .*по коду выхода.*MUT-001/);
+  } finally {
+    removeTempRepo(tmpDir);
+  }
 });

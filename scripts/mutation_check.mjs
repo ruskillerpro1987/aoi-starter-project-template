@@ -6,21 +6,28 @@
 // Пример:
 //   node scripts/mutation_check.mjs --file src/price.ts --find "qty > 10" --replace "qty >= 10" \
 //        --label "граница скидки" -- "npm test -- price"
+// Пакет (две мутации и больше): тесты «до» и «после» прогоняются один раз на весь список.
+//   node scripts/mutation_check.mjs --batch artifacts/test-evidence/.mutation/1.2.json -- "<тестовая команда>"
+//   Список: [{ "file": "src/price.ts", "find": "qty > 10", "replace": "qty >= 10", "label": "граница скидки" }, …]
 //
 // Правила:
 //   * --file — ИСХОДНЫЙ файл (не тест). --find должна встречаться в нём ровно один раз.
 //   * KILLED засчитывается, только если мутант собрался (если задан --build / build_command) и
 //     разбор вывода показал failed > 0 при том же числе выполненных тестов, что и в baseline.
 //     Падение сборки/импорта/краш раннера — INVALID, а не KILLED.
+//   * Команда запускает часть набора и в конфиге её нет — итог разбирается по pass_pattern/fail_pattern наборов конфига.
 //   * --exit-code-only: для раннеров, итог которых не распознаётся; KILLED по ненулевому коду (помечается в логе).
+//     verify_task такие KILLED не засчитывает, пока человек не включил verify.allow_exit_code_only. С --batch не работает.
+//   * После каждого отката файл сверяется по sha256, а дерево — с HEAD. Не совпало — пакет останавливается,
+//     и ни одна его мутация не засчитывается. То же, если прогон «после» красный.
 //   * Файл восстанавливается всегда (finally + обработчики SIGINT/SIGTERM); при аварийном обрыве — при следующем
 //     запуске из artifacts/test-evidence/.mutation/, но только если файл не меняли после обрыва.
-// Коды выхода: 0 KILLED · 1 SURVIVED · 3 INVALID · 2 ошибка использования.
+// Коды выхода: 0 все KILLED · 1 есть SURVIVED · 3 есть INVALID · 2 ошибка использования.
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
-  ROOT, runAndLog, appendLog, reserveId, sha256, parseTestOutput, loadConfig, joinCommand, git,
+  ROOT, runAndLog, appendLog, reserveId, sha256, parseTestOutput, loadConfig, joinCommand, git, readText,
   MUTATION_DIR, MUTATION_LOCK, activeMutation, EXIT,
 } from './_evidence_lib.mjs';
 
@@ -28,7 +35,8 @@ const argv = process.argv.slice(2);
 const sep = argv.indexOf('--');
 const usage = (msg) => {
   if (msg) console.error(`[mutation] ${msg}`);
-  console.error('usage: node scripts/mutation_check.mjs --file <src> --find "<str>" --replace "<str>" [--label ".."] [--build "<cmd>"] [--timeout <сек>] [--exit-code-only] -- "<test command>"');
+  console.error('usage: node scripts/mutation_check.mjs --file <src> --find "<str>" --replace "<str>" [--label ".."] [--build "<cmd>"] [--timeout <сек>] [--exit-code-only] -- "<test command>"\n' +
+    '       node scripts/mutation_check.mjs --batch <список.json> [--build "<cmd>"] [--timeout <сек>] -- "<test command>"');
   process.exit(EXIT.USAGE);
 };
 const opt = (n) => {
@@ -40,169 +48,242 @@ const opt = (n) => {
 const flag = (n) => { const i = argv.indexOf(n); return i !== -1 && (sep === -1 || i < sep); };
 
 if (sep === -1 || sep === argv.length - 1) usage('нет тестовой команды после --');
-const fileArg = opt('--file');
-const findFile = opt('--find-file');
-const replaceFile = opt('--replace-file');
-const find = opt('--find') ?? (findFile !== undefined ? fs.readFileSync(findFile, 'utf8') : undefined);
-const replace = opt('--replace') ?? (replaceFile !== undefined ? fs.readFileSync(replaceFile, 'utf8') : undefined);
-const label = opt('--label') || '';
+const batchArg = opt('--batch');
 const config = loadConfig();
 const build = opt('--build') ?? config.build_command;
 const timeoutArg = opt('--timeout');
 const timeoutSec = timeoutArg ? Number(timeoutArg) : config.timeout_sec;
 const exitCodeOnly = flag('--exit-code-only');
 const command = joinCommand(argv.slice(sep + 1));
-// Шаблоны разбора берём из набора с той же командой (если он описан в конфиге).
-const suite = config.suites.find((s) => s.command === command) || {};
-
-if (!fileArg) usage('не задан --file');
-if (!find) usage('не задан --find/--find-file (или пустая строка)');
-if (replace === undefined) usage('не задан --replace/--replace-file');
-if (find === replace) usage('--find и --replace совпадают — это не мутация');
 if (!(timeoutSec > 0)) usage('некорректный --timeout');
 
-const file = path.resolve(ROOT, fileArg);
-const rel = path.relative(ROOT, file).replace(/\\/g, '/');
-if (rel.startsWith('..')) usage('файл вне репозитория');
-if (!fs.existsSync(file)) usage(`файл не найден: ${fileArg}`);
-
-const diff = spawnSync('git', ['diff', '--quiet', 'HEAD', '--', rel], { cwd: ROOT });
-if (diff.status !== 0) {
-  console.error(`[mutation] отказ: файл ${rel} не совпадает с HEAD (есть незакоммиченные изменения)`);
-  process.exit(EXIT.USAGE);
-}
-const backupKey = rel.replace(/[\\/]/g, '__');
-const backup = path.join(MUTATION_DIR, `${backupKey}.backup`);
-const meta = path.join(MUTATION_DIR, `${backupKey}.meta.json`);
-const short = (b) => sha256(b).slice(0, 12);
-
-fs.mkdirSync(MUTATION_DIR, { recursive: true });
-
-// --- Восстановление после аварийного обрыва прошлого запуска ---
-const prevLock = activeMutation();
-if (prevLock?.stale) fs.rmSync(MUTATION_LOCK, { force: true });
-if (fs.existsSync(backup)) {
-  const m = fs.existsSync(meta) ? JSON.parse(fs.readFileSync(meta, 'utf8')) : {};
-  const current = fs.existsSync(file) ? sha256(fs.readFileSync(file)) : null;
-  if (current === m.mutantSha || current === m.originalSha) {
-    fs.copyFileSync(backup, file);
-    fs.rmSync(backup); fs.rmSync(meta, { force: true });
-    console.error(`[mutation] найден незавершённый прогон: ${rel} восстановлен из backup. Запусти заново.`);
-  } else {
-    console.error(`[mutation] найден незавершённый прогон, но ${rel} с тех пор изменён вручную — автоматически НЕ восстанавливаю.\n` +
-      `Сравни с ${path.relative(ROOT, backup)} и удали backup вручную.`);
+// ---------- список мутаций: одиночная — это пакет из одной ----------
+const FIELDS = ['file', 'find', 'replace', 'label'];
+function readBatch(p) {
+  for (const n of ['--file', '--find', '--find-file', '--replace', '--replace-file', '--label']) {
+    if (flag(n)) usage(`${n} не сочетается с --batch: всё это задаётся в списке`);
   }
-  process.exit(EXIT.INVALID);
+  if (exitCodeOnly) usage('--exit-code-only не сочетается с --batch: без числа упавших тестов сбой раннера не отличить от пойманной мутации');
+  const full = path.resolve(ROOT, p);
+  if (!fs.existsSync(full)) usage(`список не найден: ${p}`);
+  let list;
+  try { list = JSON.parse(readText(full)); } catch (e) { usage(`список ${p} — не JSON: ${e.message}`); }
+  if (!Array.isArray(list) || list.length === 0) usage(`список ${p} пуст или не массив`);
+  const seen = new Set();
+  list.forEach((m, i) => {
+    const at = `мутация №${i + 1}`;
+    if (!m || typeof m !== 'object' || Array.isArray(m)) usage(`${at}: нужен объект с полями ${FIELDS.join(', ')}`);
+    const extra = Object.keys(m).filter((k) => !FIELDS.includes(k));
+    if (extra.length) usage(`${at}: неизвестные поля: ${extra.join(', ')}`);
+    for (const k of ['file', 'find']) if (typeof m[k] !== 'string' || !m[k]) usage(`${at}: нет поля ${k}`);
+    if (typeof m.replace !== 'string') usage(`${at}: нет поля replace`);
+    if (m.label !== undefined && typeof m.label !== 'string') usage(`${at}: label — не строка`);
+    const key = JSON.stringify([path.resolve(ROOT, m.file).toLowerCase(), m.find, m.replace]);
+    if (seen.has(key)) usage(`${at}: повтор мутации из этого же списка`);
+    seen.add(key);
+  });
+  return list.map((m) => ({ fileArg: m.file, find: m.find, replace: m.replace, label: m.label ?? '' }));
+}
+function readSingle() {
+  const text = (name, fileName) => opt(name) ?? (opt(fileName) !== undefined ? fs.readFileSync(opt(fileName), 'utf8') : undefined);
+  return [{ fileArg: opt('--file'), find: text('--find', '--find-file'), replace: text('--replace', '--replace-file'), label: opt('--label') || '' }];
+}
+const items = batchArg !== undefined ? readBatch(batchArg) : readSingle();
+for (const it of items) {
+  if (!it.fileArg) usage('не задан --file');
+  if (!it.find) usage('не задан --find/--find-file (или пустая строка)');
+  if (it.replace === undefined) usage('не задан --replace/--replace-file');
+  if (it.find === it.replace) usage(`--find и --replace совпадают — это не мутация: ${it.fileArg}`);
+  it.file = path.resolve(ROOT, it.fileArg);
+  it.rel = path.relative(ROOT, it.file).replace(/\\/g, '/');
+  if (it.rel.startsWith('..')) usage(`файл вне репозитория: ${it.fileArg}`);
 }
 
-// --- Эксклюзивная блокировка: одна мутация на репозиторий, обычные прогоны на это время запрещены ---
+const evidenceRel = path.relative(ROOT, path.dirname(MUTATION_DIR)).replace(/\\/g, '/');
+// Отслеживаемые файлы, отличающиеся от HEAD (кроме свидетельств). Ошибка git — отказ, а не «чисто».
+function changedTracked(...paths) {
+  const r = spawnSync('git', ['-c', 'core.quotepath=off', 'diff', '--name-only', 'HEAD', '--', ...(paths.length ? paths : ['.', `:(exclude)${evidenceRel}`])], { cwd: ROOT, encoding: 'utf8' });
+  if (r.status !== 0) throw new Error(`git diff: ${(r.stderr || '').trim()}`);
+  return r.stdout.split('\n').filter(Boolean);
+}
+
+// ---------- эксклюзивная блокировка: одна проверка на репозиторий, обычные прогоны на это время запрещены ----------
+fs.mkdirSync(MUTATION_DIR, { recursive: true });
 const lock = activeMutation();
-if (lock) {
+if (lock && !lock.stale) {
   console.error(`[mutation] уже идёт мутация ${lock.file} (pid ${lock.pid})`);
   process.exit(EXIT.INVALID);
 }
+if (lock) fs.rmSync(MUTATION_LOCK, { force: true });
 try {
-  fs.writeFileSync(MUTATION_LOCK, JSON.stringify({ pid: process.pid, file: rel, started: new Date().toISOString() }), { flag: 'wx' });
+  const what = batchArg !== undefined ? `${batchArg} (пакет из ${items.length})` : items[0].rel;
+  fs.writeFileSync(MUTATION_LOCK, JSON.stringify({ pid: process.pid, file: what, started: new Date().toISOString() }), { flag: 'wx' });
 } catch {
   console.error('[mutation] не удалось взять блокировку — параллельный запуск?');
   process.exit(EXIT.INVALID);
 }
-const releaseLock = () => fs.rmSync(MUTATION_LOCK, { force: true });
+process.on('exit', () => fs.rmSync(MUTATION_LOCK, { force: true }));
 
-if (!fs.existsSync(file)) { releaseLock(); usage(`файл не найден: ${fileArg}`); }
-
-const original = fs.readFileSync(file);
-const text = original.toString('utf8');
-const count = text.split(find).length - 1;
-if (count !== 1) { releaseLock(); usage(`--find встречается ${count} раз (нужно ровно 1) в ${rel}`); }
-
-// Функция-заменитель: спецпоследовательности $&, $1, $$ в --replace не интерпретируются.
-const mutantText = text.replace(find, () => replace);
-const restore = () => {
-  if (sha256(fs.readFileSync(file)) !== sha256(original)) fs.writeFileSync(file, original);
-  fs.rmSync(backup, { force: true }); fs.rmSync(meta, { force: true });
-};
-for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
-  process.on(sig, () => { try { restore(); } finally { releaseLock(); process.exit(130); } });
-}
-
-const mutId = reserveId('MUT', `${label || rel} (начат)`);
-const opts = { timeoutSec, allowDuringMutation: true };
-const runs = [];
-let verdict, buildRun = null, mut = null, rest = null;
-
-try {
-  const base = runAndLog(command, `${mutId} baseline`, opts);
-  runs.push(`baseline ${base.id} (exit ${base.code})`);
-  const baseParsed = parseTestOutput(base.output, suite);
-
-  if (base.code !== 0) {
-    verdict = 'INVALID (baseline красный — мутация не проводилась)';
-  } else if (!exitCodeOnly && !baseParsed.parsed) {
-    verdict = 'INVALID (итог baseline не распознан — задай pass_pattern/fail_pattern или используй --exit-code-only)';
-  } else if (!exitCodeOnly && baseParsed.passed === 0) {
-    verdict = 'INVALID (baseline: 0 пройденных тестов — команда ничего не проверяет)';
+// ---------- восстановление после аварийного обрыва прошлого запуска ----------
+// Раньше проверки «файл совпадает с HEAD»: после обрыва файл испорчен и её не пройдёт.
+const backupOf = (rel) => path.join(MUTATION_DIR, `${rel.replace(/[\\/]/g, '__')}.backup`);
+const metaOf = (rel) => path.join(MUTATION_DIR, `${rel.replace(/[\\/]/g, '__')}.meta.json`);
+const leftovers = fs.readdirSync(MUTATION_DIR).filter((n) => n.endsWith('.backup'));
+for (const name of leftovers) {
+  const backup = path.join(MUTATION_DIR, name);
+  const meta = backup.replace(/\.backup$/, '.meta.json');
+  const m = fs.existsSync(meta) ? JSON.parse(fs.readFileSync(meta, 'utf8')) : {};
+  const rel = m.file ?? items.find((it) => backupOf(it.rel) === backup)?.rel;
+  const file = rel && path.join(ROOT, rel);
+  const current = file && fs.existsSync(file) ? sha256(fs.readFileSync(file)) : null;
+  if (current !== null && (current === m.mutantSha || current === m.originalSha)) {
+    fs.copyFileSync(backup, file);
+    fs.rmSync(backup); fs.rmSync(meta, { force: true });
+    console.error(`[mutation] найден незавершённый прогон: ${rel} восстановлен из backup. Запусти заново.`);
   } else {
-    fs.copyFileSync(file, backup);
-    fs.writeFileSync(meta, JSON.stringify({ originalSha: sha256(original), mutantSha: sha256(Buffer.from(mutantText, 'utf8')) }));
-    try {
-      fs.writeFileSync(file, mutantText, 'utf8');
-      if (build) {
-        buildRun = runAndLog(build, `${mutId} mutant build`, opts);
-        runs.push(`build ${buildRun.id} (exit ${buildRun.code})`);
-      }
-      if (!buildRun || buildRun.code === 0) {
-        mut = runAndLog(command, `${mutId} mutant`, opts);
-        runs.push(`mutant ${mut.id} (exit ${mut.code})`);
-      }
-    } finally {
-      restore();
-    }
-    const restoredOk = sha256(fs.readFileSync(file)) === sha256(original);
-    rest = runAndLog(command, `${mutId} restored`, opts);
-    runs.push(`restored ${rest.id} (exit ${rest.code})`);
-
-    if (!restoredOk || rest.code !== 0) {
-      verdict = 'INVALID (после отката тест не зелёный или файл не совпал)';
-    } else if (buildRun && buildRun.code !== 0) {
-      verdict = 'INVALID (мутант не собирается — мутация должна менять поведение, а не ломать синтаксис/типы)';
-    } else if (mut.timedOut) {
-      verdict = 'INVALID (тайм-аут на мутанте — проверь вручную, возможен бесконечный цикл)';
-    } else if (exitCodeOnly) {
-      verdict = mut.code !== 0
-        ? 'KILLED (по коду выхода, без разбора итога — убедись по логу, что упал именно тест)'
-        : 'SURVIVED (тест НЕ поймал мутацию)';
-    } else {
-      const mp = parseTestOutput(mut.output, suite);
-      const total = (r) => r.passed + r.failed + r.ignored;
-      if (mut.code === 0 && (!mp.parsed || mp.failed === 0)) verdict = 'SURVIVED (тест НЕ поймал мутацию)';
-      else if (mp.parsed && mp.failed > 0 && mp.errors === 0 && total(mp) === total(baseParsed)) {
-        verdict = `KILLED (тест поймал мутацию: ${mp.failed} из ${total(mp)} failed)`;
-      } else if (mp.parsed && mp.failed > 0 && total(mp) !== total(baseParsed)) {
-        // Тестов выполнилось другое число — файл тестов, скорее всего, не загрузился (синтаксис/импорт).
-        verdict = `INVALID (на мутанте выполнено ${total(mp)} тестов вместо ${total(baseParsed)} — вероятно, модуль не загрузился; задай --build)`;
-      }
-      else verdict = `INVALID (мутант упал не на проверках: ${mp.summary}${mp.errors ? `, ${mp.errors} errors` : ''} — сборка/импорт/краш раннера)`;
-    }
+    console.error(`[mutation] найден незавершённый прогон, но ${rel ?? 'его файл'} с тех пор изменён вручную или не найден — автоматически НЕ восстанавливаю.\n` +
+      `Сравни с ${path.relative(ROOT, backup)} и удали backup вручную.`);
   }
-} finally {
-  restore();
-  releaseLock();
+}
+if (leftovers.length) process.exit(EXIT.INVALID);
+
+// ---------- проверка файлов до первого прогона ----------
+if (batchArg !== undefined) {
+  const dirty = changedTracked();
+  if (dirty.length) {
+    console.error(`[mutation] отказ: есть незакоммиченные изменения: ${dirty.join(', ')}`);
+    process.exit(EXIT.USAGE);
+  }
+}
+for (const it of items) {
+  if (!fs.existsSync(it.file)) usage(`файл не найден: ${it.fileArg}`);
+  if (changedTracked(it.rel).length) {
+    console.error(`[mutation] отказ: файл ${it.rel} не совпадает с HEAD (есть незакоммиченные изменения)`);
+    process.exit(EXIT.USAGE);
+  }
+  it.original = fs.readFileSync(it.file);
+  const text = it.original.toString('utf8');
+  const count = text.split(it.find).length - 1;
+  if (count !== 1) usage(`--find встречается ${count} раз (нужно ровно 1) в ${it.rel}: ${it.find}`);
+  // Функция-заменитель: спецпоследовательности $&, $1, $$ в --replace не интерпретируются.
+  it.mutant = Buffer.from(text.replace(it.find, () => it.replace), 'utf8');
+}
+const dirtyBefore = new Set(changedTracked());
+
+// ---------- порча и откат ----------
+let current = null;
+const matches = (it) => sha256(fs.readFileSync(it.file)) === sha256(it.original);
+function damage(it) {
+  current = it;
+  fs.copyFileSync(it.file, backupOf(it.rel));
+  fs.writeFileSync(metaOf(it.rel), JSON.stringify({ file: it.rel, originalSha: sha256(it.original), mutantSha: sha256(it.mutant) }));
+  fs.writeFileSync(it.file, it.mutant);
+}
+// Копия удаляется, только когда файл точно вернулся: иначе её подхватит следующий запуск.
+function restore(it) {
+  if (!matches(it)) fs.writeFileSync(it.file, it.original);
+  if (!matches(it)) throw new Error('содержимое не совпало с исходным');
+  fs.rmSync(backupOf(it.rel), { force: true }); fs.rmSync(metaOf(it.rel), { force: true });
+  current = null;
+}
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(sig, () => { try { if (current) restore(current); } finally { process.exit(130); } });
 }
 
-const q = (s) => (s.length > 400 ? s.slice(0, 400) + ' …' : s).replace(/`/g, "'");
-const head = git(['rev-parse', '--short', 'HEAD']);
-const blob = git(['rev-parse', `HEAD:${rel}`]);
-appendLog(
-  `### ${mutId} — итог${label ? `: ${label}` : ''}\n` +
-  `- HEAD: \`${head}\`\n` +
-  `- blob: \`${blob}\`\n` +
-  `- Файл: \`${rel}\` (sha256: ${sha256(original)} · sha256 до/после: ${short(original)} / ${short(fs.readFileSync(file))})\n` +
-  `- Мутация: \`${q(find)}\` → \`${q(replace)}\`\n` +
-  `- Команда: \`${q(command)}\`${build ? ` · сборка: \`${q(build)}\`` : ''}${exitCodeOnly ? ' · режим: только код выхода' : ''}\n` +
-  `- Прогоны: ${runs.join(' · ')}\n` +
-  `- **Вердикт: ${verdict}**\n\n`
-);
+// ---------- прогоны ----------
+const opts = { timeoutSec, allowDuringMutation: true };
+const total = (r) => r.passed + r.failed + r.ignored;
+// Команда из конфига → её шаблоны. Иначе стандартный разбор, а если он не узнал итог — шаблоны наборов конфига.
+function suiteFor(output) {
+  const exact = config.suites.find((s) => s.command === command);
+  if (exact || parseTestOutput(output).parsed) return exact || {};
+  return config.suites.find((s) => (s.pass_pattern || s.fail_pattern) && parseTestOutput(output, s).parsed) || {};
+}
+function judge(mut, buildRun, baseParsed, suite) {
+  if (buildRun && buildRun.code !== 0) return 'INVALID (мутант не собирается — мутация должна менять поведение, а не ломать синтаксис/типы)';
+  if (mut.timedOut) return 'INVALID (тайм-аут на мутанте — проверь вручную, возможен бесконечный цикл)';
+  if (exitCodeOnly) {
+    return mut.code !== 0
+      ? 'KILLED (по коду выхода, без разбора итога — убедись по логу, что упал именно тест)'
+      : 'SURVIVED (тест НЕ поймал мутацию)';
+  }
+  const mp = parseTestOutput(mut.output, suite);
+  if (mut.code === 0 && (!mp.parsed || mp.failed === 0)) return 'SURVIVED (тест НЕ поймал мутацию)';
+  if (mp.parsed && mp.failed > 0 && mp.errors === 0 && total(mp) === total(baseParsed)) {
+    return `KILLED (тест поймал мутацию: ${mp.failed} из ${total(mp)} failed)`;
+  }
+  if (mp.parsed && mp.failed > 0 && total(mp) !== total(baseParsed)) {
+    // Тестов выполнилось другое число — файл тестов, скорее всего, не загрузился (синтаксис/импорт).
+    return `INVALID (на мутанте выполнено ${total(mp)} тестов вместо ${total(baseParsed)} — вероятно, модуль не загрузился; задай --build)`;
+  }
+  return `INVALID (мутант упал не на проверках: ${mp.summary}${mp.errors ? `, ${mp.errors} errors` : ''} — сборка/импорт/краш раннера)`;
+}
 
-console.log(`[mutation] ${mutId}: ${verdict}`);
-process.exit(verdict.startsWith('KILLED') ? EXIT.OK : verdict.startsWith('SURVIVED') ? EXIT.FAIL : EXIT.INVALID);
+for (const it of items) { it.id = reserveId('MUT', `${it.label || it.rel} (начат)`); it.runs = []; it.verdict = null; }
+const tag = items.length > 1 ? `${items[0].id}…${items[items.length - 1].id}` : items[0].id;
+let stop = null; // причина, по которой ни одну мутацию нельзя засчитать
+
+const base = runAndLog(command, `${tag} baseline`, opts);
+const suite = suiteFor(base.output);
+const baseParsed = parseTestOutput(base.output, suite);
+if (base.code !== 0) stop = 'baseline красный — мутация не проводилась';
+else if (!exitCodeOnly && !baseParsed.parsed) stop = 'итог baseline не распознан — задай pass_pattern/fail_pattern или используй --exit-code-only';
+else if (!exitCodeOnly && baseParsed.passed === 0) stop = 'baseline: 0 пройденных тестов — команда ничего не проверяет';
+
+const baseOk = !stop;
+
+for (const [i, it] of items.entries()) {
+  if (stop) break;
+  let buildRun = null, mut = null, notRestored = null;
+  const t0 = Date.now();
+  damage(it);
+  try {
+    if (build) {
+      buildRun = runAndLog(build, `${it.id} mutant build`, opts);
+      it.runs.push(`build ${buildRun.id} (exit ${buildRun.code})`);
+    }
+    if (!buildRun || buildRun.code === 0) {
+      mut = runAndLog(command, `${it.id} mutant`, opts);
+      it.runs.push(`mutant ${mut.id} (exit ${mut.code})`);
+    }
+  } finally {
+    try { restore(it); } catch (e) { notRestored = e.message; }
+  }
+  it.verdict = judge(mut, buildRun, baseParsed, suite);
+  const spoiled = notRestored ? [`${it.rel} (${notRestored})`] : changedTracked().filter((f) => !dirtyBefore.has(f));
+  if (spoiled.length) stop = `после отката ${it.id} код не вернулся к исходному: ${spoiled.join(', ')}`;
+  else if (items.length > 1) {
+    const word = it.verdict.startsWith('KILLED') ? 'поймана' : it.verdict.startsWith('SURVIVED') ? 'НЕ поймана' : 'недействительна';
+    console.log(`  ${i + 1}/${items.length} ${it.id}: ${word}, ${Math.round((Date.now() - t0) / 1000)} с (итог — после прогона «после»)`);
+  }
+}
+
+let rest = null;
+if (!stop) {
+  rest = runAndLog(command, `${tag} restored`, opts);
+  if (rest.code !== 0) stop = `после отката тесты не зелёные: ${rest.id}`;
+}
+
+// ---------- журнал ----------
+const q = (s) => (s.length > 400 ? s.slice(0, 400) + ' …' : s).replace(/`/g, "'");
+const short = (b) => sha256(b).slice(0, 12);
+const head = git(['rev-parse', '--short', 'HEAD']);
+for (const it of items) {
+  if (stop) it.verdict = baseOk && !it.runs.length ? `INVALID (не запускалась: ${stop})` : `INVALID (${stop})`;
+  const runs = [`baseline ${base.id} (exit ${base.code})`, ...it.runs, ...(rest ? [`restored ${rest.id} (exit ${rest.code})`] : [])];
+  appendLog(
+    `### ${it.id} — итог${it.label ? `: ${it.label}` : ''}\n` +
+    `- HEAD: \`${head}\`\n` +
+    `- blob: \`${git(['rev-parse', `HEAD:${it.rel}`])}\`\n` +
+    `- Файл: \`${it.rel}\` (sha256: ${sha256(it.original)} · sha256 до/после: ${short(it.original)} / ${short(fs.readFileSync(it.file))})\n` +
+    `- Мутация: \`${q(it.find)}\` → \`${q(it.replace)}\`\n` +
+    `- Команда: \`${q(command)}\`${build ? ` · сборка: \`${q(build)}\`` : ''}${exitCodeOnly ? ' · режим: только код выхода' : ''}\n` +
+    `- Прогоны: ${runs.join(' · ')}${items.length > 1 ? ` · пакет ${tag}` : ''}\n` +
+    `- **Вердикт: ${it.verdict}**\n\n`
+  );
+  console.log(`[mutation] ${it.id}: ${it.verdict}`);
+  if (batchArg !== undefined) console.log(`  ${it.rel}: \`${q(it.find)}\` → \`${q(it.replace)}\``);
+}
+const count = (v) => items.filter((it) => it.verdict.startsWith(v)).length;
+if (batchArg !== undefined) console.log(`Пакет: мутаций ${items.length} · KILLED ${count('KILLED')} · SURVIVED ${count('SURVIVED')} · INVALID ${count('INVALID')}`);
+process.exit(count('SURVIVED') ? EXIT.FAIL : count('INVALID') ? EXIT.INVALID : EXIT.OK);

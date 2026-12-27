@@ -15,7 +15,9 @@
 //   5. мутации: на каждый изменённый файл кода есть KILLED на F, нет непокрытых SURVIVED на F (правило А1:
 //      SURVIVED покрывается KILLED с теми же file/find/replace на текущем blob), и число разных KILLED-мутаций
 //      (пар find/replace) с чистым baseline и текущим blob файла >= verify.min_killed_per_file
-//      (исключение — трейлер "Mutation-Exempt: <путь> — <причина>" в коммите оркестратора);
+//      (исключение — трейлер "Mutation-Exempt: <путь> — <причина>" в коммите оркестратора).
+//      KILLED «только по коду выхода» не засчитывается: сбой раннера выглядит так же, как пойманная мутация
+//      (исключение — verify.allow_exit_code_only: true в evidence.config.json, решает человек);
 //   6. целостность: sha256 файлов runs/RUN-NNN.log совпадает с записями RUN_LOG;
 //   7. неизменность исторических логов runs/;
 //   8. чистое дерево: нет незакоммиченных изменений отслеживаемых файлов (кроме artifacts/test-evidence/**).
@@ -59,6 +61,10 @@ if (rawMinKilled !== undefined && (!Number.isInteger(rawMinKilled) || rawMinKill
   usage(`некорректный verify.min_killed_per_file=${JSON.stringify(rawMinKilled)}: нужно целое >= 1`);
 }
 const minKilledPerFile = rawMinKilled ?? 1;
+const allowExitCodeOnly = config.verify?.allow_exit_code_only ?? false;
+if (typeof allowExitCodeOnly !== 'boolean') {
+  usage(`некорректный verify.allow_exit_code_only=${JSON.stringify(allowExitCodeOnly)}: нужно true или false`);
+}
 const roleTrailer = 'Role';
 const checks = [];
 const add = (ok, title, detail = '') => checks.push({ ok, title, detail });
@@ -111,10 +117,12 @@ for (const b of blocks) {
     const mutLine = b.match(/- Мутация:\s*`([\s\S]*?)`\s*→\s*`([\s\S]*?)`/);
     const find = mutLine ? mutLine[1] : null;
     const replace = mutLine ? mutLine[2] : null;
-    const verdict = (b.match(/\*\*Вердикт:\s*(\w+)/) || [])[1];
+    const exitCodeOnly = /^- Команда:.* · режим: только код выхода$/m.test(b);
+    const written = (b.match(/\*\*Вердикт:\s*(\w+)/) || [])[1];
+    const verdict = written === 'KILLED' && exitCodeOnly && !allowExitCodeOnly ? 'KILLED_EXIT_CODE_ONLY' : written;
     const baseline = (b.match(/baseline\s+(RUN-\d+)/) || [])[1];
     const head = (b.match(/- HEAD:\s*`([0-9a-f]+)`/) || [])[1];
-    muts.push({ id, file, fileSha, blob, find, replace, verdict, baseline, head });
+    muts.push({ id, file, fileSha, blob, find, replace, verdict, baseline, head, exitCodeOnly });
   }
 }
 
@@ -369,6 +377,12 @@ for (const f of changedSrc) {
   } else {
     detail = `недостаточно разных KILLED-мутаций на текущей версии файла: есть ${distinctCount}, нужно ${minKilledPerFile}` +
       (distinctCount > 0 ? ` (${[...distinctKilled.values()].join(', ')})` : '');
+  }
+  const byExitCode = muts.filter((m) => m.file === f && m.exitCodeOnly && matchesHeadBlob(m)).map((m) => m.id);
+  if (byExitCode.length && allowExitCodeOnly) {
+    warnings.push(`мутации ${f} засчитаны по коду выхода, без числа упавших тестов (verify.allow_exit_code_only): ${byExitCode.join(', ')}`);
+  } else if (byExitCode.length && !ok) {
+    detail += `; не засчитаны (только код выхода, число упавших тестов неизвестно): ${byExitCode.join(', ')}`;
   }
   add(ok, `Мутации [${f}]`, detail);
 }
