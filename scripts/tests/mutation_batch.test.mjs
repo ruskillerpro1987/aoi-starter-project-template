@@ -31,15 +31,22 @@ const A = 'export const add = (a, b) => a + b;\nexport const big = (n) => n > 10
 const B = 'export const name = (s) => s.trim();\nexport const LIMIT = 5; // не проверяется тестами\n';
 
 // 5 проверок. Пометки в коде: CRASH — раннер падает без итога (как авария Java), FEWER — часть тестов не выполнилась,
-// DIRTY — раннер портит чужой файл,
+// DIRTY — раннер портит чужой файл, NEWFILE — раннер оставляет новый файл в папке с кодом,
+// DELETE — раннер удаляет чужой черновик,
 // BREAK — раннер ломает окружение (все следующие прогоны красные), HANG — раннер надолго задумывается.
+// Каждый прогон пишет src/build/ (в .gitignore) — как сборка Gradle внутри папки с кодом: это не новый файл.
+// write-on.flag с числом N — раннер на N-м прогоне сам создаёт файл в папке с кодом.
 const RUNNER = `import fs from 'node:fs';
 fs.appendFileSync('calls.log', 'x');
+fs.mkdirSync('src/build', { recursive: true }); fs.writeFileSync('src/build/out.txt', fs.readFileSync('calls.log'));
 const src = fs.readFileSync('src/a.mjs', 'utf8') + fs.readFileSync('src/b.mjs', 'utf8');
 if (src.includes('HANG')) await new Promise((r) => setTimeout(r, 4000));
 if (src.includes('CRASH')) { console.log('# A fatal error has been detected by the Java Runtime Environment'); process.exit(1); }
 if (src.includes('FEWER')) { console.log('GRADLE_TESTS: 2 passed, 1 failed'); process.exit(1); }
 if (src.includes('DIRTY')) fs.writeFileSync('README.md', 'испорчено');
+if (src.includes('DELETE')) fs.rmSync('src/черновик.mjs');
+if (src.includes('NEWFILE')) fs.writeFileSync('src/след мутанта.txt', '1');
+if (fs.existsSync('write-on.flag') && Number(fs.readFileSync('write-on.flag', 'utf8')) === fs.readFileSync('calls.log', 'utf8').length) fs.writeFileSync('src/report.txt', '1');
 if (src.includes('BREAK')) fs.writeFileSync('broken.flag', '1');
 const a = await import('./src/a.mjs'); const b = await import('./src/b.mjs');
 const checks = [a.add(2, 3) === 5, a.big(10) === false, a.big(11) === true, b.name(' x ') === 'x', !fs.existsSync('broken.flag')];
@@ -62,7 +69,7 @@ function makeRepo() {
   write(repo, 'src/b.mjs', B);
   write(repo, 'README.md', 'описание\n');
   write(repo, 'runner.mjs', RUNNER);
-  write(repo, '.gitignore', 'artifacts/\ncalls.log\nbroken.flag\nlist.json\n');
+  write(repo, '.gitignore', 'artifacts/\ncalls.log\nbroken.flag\nwrite-on.flag\nlist.json\nsrc/build/\n');
   git(repo, 'add', '.');
   git(repo, 'commit', '-q', '-m', 'seed');
   return repo;
@@ -100,6 +107,8 @@ const M = {
   crash: { file: 'src/b.mjs', find: 'не проверяется', replace: 'CRASH', label: 'авария' },
   fewer: { file: 'src/b.mjs', find: 'не проверяется', replace: 'FEWER', label: 'меньше тестов' },
   dirty: { file: 'src/b.mjs', find: 'не проверяется', replace: 'DIRTY', label: 'грязь' },
+  newfile: { file: 'src/b.mjs', find: 'не проверяется', replace: 'NEWFILE', label: 'новый файл' },
+  del: { file: 'src/b.mjs', find: 'не проверяется', replace: 'DELETE', label: 'удаление' },
   broke: { file: 'src/b.mjs', find: 'не проверяется', replace: 'BREAK', label: 'окружение' },
   hang: { file: 'src/b.mjs', find: 'не проверяется', replace: 'HANG', label: 'обрыв' },
 };
@@ -209,6 +218,82 @@ test('обрыв посреди пакета: следующий запуск в
   assertRestored(repo);
   const again = batch(repo, [M.minus]);
   assert.equal(again.status, 0, out(again));
+}));
+
+const single = (repo, m) =>
+  run(process.execPath, ['scripts/mutation_check.mjs', '--file', m.file, '--find', m.find, '--replace', m.replace, '--', PART], repo);
+
+test('новый файл в папке с кодом до старта: пакет отказывает и называет файл; вне этих папок — не мешает', () => withRepo((repo) => {
+  write(repo, 'заметка.txt', 'черновик');
+  write(repo, 'src/новый файл.mjs', 'export const x = 1;');
+  const r = batch(repo, [M.minus]);
+  assert.equal(r.status, 2, out(r));
+  assert.match(r.stderr, /src\/новый файл\.mjs/);
+  assert.ok(!r.stderr.includes('заметка.txt'), out(r));
+  assert.equal(calls(repo), 0, 'ни одного прогона');
+  fs.rmSync(path.join(repo, 'src/новый файл.mjs'));
+  const ok = batch(repo, [M.minus]);
+  assert.equal(ok.status, 0, out(ok));
+}));
+
+test('мутант оставил новый файл в папке с кодом — ни одна мутация пакета не засчитана', () => withRepo((repo) => {
+  const r = batch(repo, [M.minus, M.newfile, M.trim]);
+  assert.equal(r.status, 3, out(r));
+  assert.deepEqual(verdicts(r.stdout), ['INVALID', 'INVALID', 'INVALID'], out(r));
+  assert.match(r.stdout, /src\/след мутанта\.txt/, 'назван новый файл');
+  assert.equal(calls(repo), 3, 'до + 2 мутанта, третий не запускался');
+}));
+
+test('прогон «до» сам создаёт файл в папке с кодом — остановка до первой мутации', () => withRepo((repo) => {
+  write(repo, 'write-on.flag', '1');
+  const r = batch(repo, [M.minus, M.trim]);
+  assert.equal(r.status, 3, out(r));
+  assert.deepEqual(verdicts(r.stdout), ['INVALID', 'INVALID'], out(r));
+  assert.match(r.stdout, /src\/report\.txt/);
+  assert.equal(calls(repo), 1, 'мутанты не запускались');
+}));
+
+test('файлы изменились во время прогона «после» — пакет не засчитан', () => withRepo((repo) => {
+  write(repo, 'write-on.flag', '3');
+  const r = batch(repo, [M.minus]);
+  assert.equal(r.status, 3, out(r));
+  assert.deepEqual(verdicts(r.stdout), ['INVALID'], out(r));
+  assert.match(r.stdout, /src\/report\.txt/);
+}));
+
+test('одиночная мутация при уже изменённых файлах: сами они не мешают, новая правка в них — INVALID', () => withRepo((repo) => {
+  fs.appendFileSync(path.join(repo, 'README.md'), 'моя правка\n');
+  write(repo, 'src/черновик.mjs', 'export const x = 1;');
+  const ok = single(repo, M.minus);
+  assert.equal(ok.status, 0, out(ok));
+  assert.deepEqual(verdicts(ok.stdout), ['KILLED'], out(ok));
+  assert.equal(read(repo, 'README.md'), 'описание\nмоя правка\n', 'чужая правка не тронута');
+
+  const tracked = single(repo, M.dirty);
+  assert.equal(tracked.status, 3, out(tracked));
+  assert.deepEqual(verdicts(tracked.stdout), ['INVALID'], out(tracked));
+  assert.match(tracked.stdout, /README\.md/);
+
+  write(repo, 'src/след мутанта.txt', 'было до старта');
+  const untracked = single(repo, M.newfile);
+  assert.equal(untracked.status, 3, out(untracked));
+  assert.match(untracked.stdout, /src\/след мутанта\.txt/);
+  assert.ok(!untracked.stdout.includes('черновик.mjs'), 'неизменённый файл не назван');
+
+  const deleted = single(repo, M.del);
+  assert.equal(deleted.status, 3, out(deleted));
+  assert.match(deleted.stdout, /src\/черновик\.mjs/, 'исчезнувший файл назван');
+}));
+
+test('журнал прогонов под git меняется во время пакета — это не мешает', () => withRepo((repo) => {
+  write(repo, 'artifacts/test-evidence/RUN_LOG.md', '# Журнал\n');
+  git(repo, 'add', '-f', 'artifacts/test-evidence/RUN_LOG.md');
+  git(repo, 'commit', '-q', '-m', 'журнал');
+  for (const list of [[M.minus, M.trim], [M.edge]]) {
+    const r = batch(repo, list);
+    assert.equal(r.status, 0, out(r));
+  }
+  assert.equal(git(repo, 'status', '--porcelain').trim(), 'M artifacts/test-evidence/RUN_LOG.md');
 }));
 
 test('одиночная мутация: итог части набора Gradle распознаётся без --exit-code-only', () => withRepo((repo) => {

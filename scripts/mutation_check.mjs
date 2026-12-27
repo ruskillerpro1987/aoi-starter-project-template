@@ -18,8 +18,10 @@
 //   * Команда запускает часть набора и в конфиге её нет — итог разбирается по pass_pattern/fail_pattern наборов конфига.
 //   * --exit-code-only: для раннеров, итог которых не распознаётся; KILLED по ненулевому коду (помечается в логе).
 //     verify_task такие KILLED не засчитывает, пока человек не включил verify.allow_exit_code_only. С --batch не работает.
-//   * После каждого отката файл сверяется по sha256, а дерево — с HEAD. Не совпало — пакет останавливается,
-//     и ни одна его мутация не засчитывается. То же, если прогон «после» красный.
+//   * После каждого отката файл сверяется по sha256, а дерево — со снимком на старте: изменённые отслеживаемые файлы
+//     и новые файлы в watch_paths, по содержимому. Не совпало — пакет останавливается, и ни одна его мутация
+//     не засчитывается. То же, если файлы изменил прогон «до» или «после» либо прогон «после» красный.
+//   * Пакет не запускается, если на старте уже есть незакоммиченные изменения или новые файлы в watch_paths.
 //   * Файл восстанавливается всегда (finally + обработчики SIGINT/SIGTERM); при аварийном обрыве — при следующем
 //     запуске из artifacts/test-evidence/.mutation/, но только если файл не меняли после обрыва.
 // Коды выхода: 0 все KILLED · 1 есть SURVIVED · 3 есть INVALID · 2 ошибка использования.
@@ -100,11 +102,24 @@ for (const it of items) {
 }
 
 const evidenceRel = path.relative(ROOT, path.dirname(MUTATION_DIR)).replace(/\\/g, '/');
-// Отслеживаемые файлы, отличающиеся от HEAD (кроме свидетельств). Ошибка git — отказ, а не «чисто».
-function changedTracked(...paths) {
-  const r = spawnSync('git', ['-c', 'core.quotepath=off', 'diff', '--name-only', 'HEAD', '--', ...(paths.length ? paths : ['.', `:(exclude)${evidenceRel}`])], { cwd: ROOT, encoding: 'utf8' });
-  if (r.status !== 0) throw new Error(`git diff: ${(r.stderr || '').trim()}`);
-  return r.stdout.split('\n').filter(Boolean);
+const exclude = `:(exclude)${evidenceRel}`;
+// Ошибка git — отказ, а не «чисто».
+function gitFiles(...args) {
+  const r = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`git ${args[0]}: ${(r.stderr || r.error?.message || '').trim()}`);
+  return r.stdout.split('\0').filter(Boolean);
+}
+const changedTracked = (...paths) => gitFiles('diff', '--name-only', '--relative', '-z', 'HEAD', '--', ...paths);
+// Снимок дерева: изменённые отслеживаемые файлы (кроме свидетельств) и новые файлы в watch_paths → sha256 содержимого.
+function treeState() {
+  const files = [
+    ...changedTracked('.', exclude),
+    ...gitFiles('ls-files', '--others', '--exclude-standard', '-z', '--', ...(config.watch_paths || ['src', 'tests']), exclude),
+  ];
+  return new Map(files.map((f) => {
+    const p = path.join(ROOT, f);
+    return [f, fs.statSync(p, { throwIfNoEntry: false })?.isFile() ? sha256(fs.readFileSync(p)) : 'не файл'];
+  }));
 }
 
 // ---------- эксклюзивная блокировка: одна проверка на репозиторий, обычные прогоны на это время запрещены ----------
@@ -149,9 +164,9 @@ if (leftovers.length) process.exit(EXIT.INVALID);
 
 // ---------- проверка файлов до первого прогона ----------
 if (batchArg !== undefined) {
-  const dirty = changedTracked();
+  const dirty = [...treeState().keys()];
   if (dirty.length) {
-    console.error(`[mutation] отказ: есть незакоммиченные изменения: ${dirty.join(', ')}`);
+    console.error(`[mutation] отказ: есть незакоммиченные изменения или новые файлы: ${dirty.join(', ')}`);
     process.exit(EXIT.USAGE);
   }
 }
@@ -168,7 +183,12 @@ for (const it of items) {
   // Функция-заменитель: спецпоследовательности $&, $1, $$ в --replace не интерпретируются.
   it.mutant = Buffer.from(text.replace(it.find, () => it.replace), 'utf8');
 }
-const dirtyBefore = new Set(changedTracked());
+const treeBefore = treeState();
+// Файлы, у которых с начала работы изменилось содержимое (появились, исчезли, правились ещё раз).
+function changedSinceStart() {
+  const now = treeState();
+  return [...new Set([...treeBefore.keys(), ...now.keys()])].filter((f) => treeBefore.get(f) !== now.get(f));
+}
 
 // ---------- порча и откат ----------
 let current = null;
@@ -229,7 +249,10 @@ const baseParsed = parseTestOutput(base.output, suite);
 if (base.code !== 0) stop = 'baseline красный — мутация не проводилась';
 else if (!exitCodeOnly && !baseParsed.parsed) stop = 'итог baseline не распознан — задай pass_pattern/fail_pattern или используй --exit-code-only';
 else if (!exitCodeOnly && baseParsed.passed === 0) stop = 'baseline: 0 пройденных тестов — команда ничего не проверяет';
-
+else {
+  const changed = changedSinceStart();
+  if (changed.length) stop = `во время прогона «до» изменились файлы проекта: ${changed.join(', ')} — если их пишут сами тесты, убери их в .gitignore`;
+}
 const baseOk = !stop;
 
 for (const [i, it] of items.entries()) {
@@ -250,7 +273,7 @@ for (const [i, it] of items.entries()) {
     try { restore(it); } catch (e) { notRestored = e.message; }
   }
   it.verdict = judge(mut, buildRun, baseParsed, suite);
-  const spoiled = notRestored ? [`${it.rel} (${notRestored})`] : changedTracked().filter((f) => !dirtyBefore.has(f));
+  const spoiled = notRestored ? [`${it.rel} (${notRestored})`] : changedSinceStart();
   if (spoiled.length) stop = `после отката ${it.id} код не вернулся к исходному: ${spoiled.join(', ')}`;
   else if (items.length > 1) {
     const word = it.verdict.startsWith('KILLED') ? 'поймана' : it.verdict.startsWith('SURVIVED') ? 'НЕ поймана' : 'недействительна';
@@ -261,7 +284,9 @@ for (const [i, it] of items.entries()) {
 let rest = null;
 if (!stop) {
   rest = runAndLog(command, `${tag} restored`, opts);
+  const changed = changedSinceStart();
   if (rest.code !== 0) stop = `после отката тесты не зелёные: ${rest.id}`;
+  else if (changed.length) stop = `во время прогона «после» изменились файлы проекта: ${changed.join(', ')}`;
 }
 
 // ---------- журнал ----------
